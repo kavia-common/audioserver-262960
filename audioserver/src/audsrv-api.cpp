@@ -253,7 +253,8 @@ void AudioServerDisconnect( AudSrv audsrv )
       if ( ctx->inCallback )
       {
          ctx->discPending= true;
-         goto exit;
+         pthread_mutex_unlock( &ctx->mutexRecv ); //CID:137071 - Missing unlock
+	 goto exit;
       }
 
       if ( ctx->fdSocket >= 0 )
@@ -306,7 +307,11 @@ void AudioServerDisconnect( AudSrv audsrv )
       pthread_mutex_destroy( &ctx->mutexRecv );
       pthread_mutex_destroy( &ctx->mutexSend );
       
-      free( ctx );
+      if (ctx != 0)
+      {
+         free( ctx );
+         ctx = 0;
+      }
    }
 
 exit:
@@ -1260,7 +1265,8 @@ bool AudioServerGetSessionStatus( AudSrv audsrv, AudioServerSessionStatus cb, vo
       {
          ERROR("audio get session status msg too large");
          pthread_mutex_unlock( &ctx->mutexSend );
-         goto exit;
+         free ( pCBCtx ); //CID: 113141 - Resource leak
+	 goto exit;
       }
 
       p += audsrv_conn_put_u32( p, paramLen );
@@ -1723,7 +1729,8 @@ bool AudioServerGetCaptureSessionStatus( AudSrv audsrv, const char *sessionName,
       {
          ERROR("audio session name len too large");
          pthread_mutex_unlock( &ctx->mutexSend );
-         goto exit;
+         free ( pCBCtx ); //CID: 119922 - Resource leak
+	 goto exit;
       }
       nameLen= (sessionName ? AUDSRV_MSG_STRING_LEN(sessionName) : 0);
 
@@ -1736,7 +1743,8 @@ bool AudioServerGetCaptureSessionStatus( AudSrv audsrv, const char *sessionName,
       {
          ERROR("audio get session status msg too large");
          pthread_mutex_unlock( &ctx->mutexSend );
-         goto exit;
+         free ( pCBCtx );
+	 goto exit;
       }
 
       p += audsrv_conn_put_u32( p, paramLen );
@@ -1847,7 +1855,11 @@ exit:
 static void* audsrv_receive_thread( void *arg )
 {
    AudsrvApiContext *ctx= (AudsrvApiContext*)arg;
-
+    
+   if ( ctx == 0 )
+   {
+      return NULL;
+   }
    TRACE1( "audsrv_receive_thread: enter" );
 
    ctx->receiveThreadStarted= true;
@@ -1856,7 +1868,7 @@ static void* audsrv_receive_thread( void *arg )
    ctx->receiveThreadReady= true;
    pthread_mutex_unlock( &ctx->mutexRecv );
    
-   while ( !ctx->receiveThreadStopRequested )
+   while ( ctx != 0 && !ctx->receiveThreadStopRequested ) //CID:21981 - Use after free
    {
       int consumed;
       int len= audsrv_conn_recv( ctx->conn );
@@ -1866,7 +1878,8 @@ static void* audsrv_receive_thread( void *arg )
          {
             do
             {
-               consumed= audsrv_process_message( ctx );
+               //TODO Use after free
+	       consumed= audsrv_process_message( ctx );
             }
             while( consumed > 0 );
          }
@@ -1881,8 +1894,14 @@ static void* audsrv_receive_thread( void *arg )
 static int audsrv_process_message( AudsrvApiContext *ctx )
 {
    int consumed= 0;
-   int avail= ctx->conn->count;
+   int avail= 0;
    unsigned msglen, msgid, version;
+   
+   if ( ctx == 0 ) //CID:21981 - Use after free
+   {
+      return 0;
+   }
+   avail = ctx->conn->count;
    
    if ( avail < AUDSRV_MSG_HDR_LEN )
    {
@@ -2763,7 +2782,10 @@ static int audsrv_process_getstatus_results( AudsrvApiContext *ctx, unsigned msg
                   }
                }
 
-               status.volume= ((float)numerator)/((float)denominator);
+               if(denominator != 0) //CID:21823 - Division or modulo by float zero
+	       {
+	          status.volume= ((float)numerator)/((float)denominator);
+	       }
 
                if ( !error )
                {

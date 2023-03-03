@@ -218,7 +218,7 @@ static void audsrv_destroy_server_context( AudsrvContext* ctx )
          ctx->fdSocket= -1;
       }
 
-      if ( ctx->addr.sun_path )
+      if ( ctx->addr.sun_path[0] != '\0' ) //CID: 22094 - Array compared against 0
       {
          (void)unlink( ctx->addr.sun_path );
          ctx->addr.sun_path[0]= '\0';
@@ -230,7 +230,7 @@ static void audsrv_destroy_server_context( AudsrvContext* ctx )
          ctx->fdLock= -1;
       }
 
-      if ( ctx->lockName )
+      if ( ctx->lockName[0] != '\0' ) //CID: 22094 - Array compared against 0
       {
          (void)unlink( ctx->lockName );
          ctx->lockName[0]= '\0';
@@ -292,11 +292,8 @@ static bool audsrv_create_server_socket( AudsrvContext *ctx )
    
    TRACE1("full socket name (%s)", ctx->addr.sun_path );
 
-   snprintf( ctx->lockName, 
-             sizeof(ctx->lockName),
-		       "%s%s", 
-		       ctx->addr.sun_path, 
-		       FILE_LOCK_SUFFIX);
+   strncpy( ctx->lockName, ctx->addr.sun_path, sizeof(ctx->lockName) - strlen(FILE_LOCK_SUFFIX) - 1 ); //CID: 21923 - Copy of overlapping memory
+   strncat( ctx->lockName, FILE_LOCK_SUFFIX, strlen(FILE_LOCK_SUFFIX) );
 
    ctx->fdLock= open(ctx->lockName, FILE_LOCK_FLAGS, FILE_LOCK_MODE );
    if ( ctx->fdLock < 0 )
@@ -349,7 +346,7 @@ exit:
          ctx->fdSocket= -1;
       }
 
-      if ( ctx->addr.sun_path )
+      if ( ctx->addr.sun_path[0] != '\0' ) //CID:21927 - Array compared against 0
       {
          (void)unlink( ctx->addr.sun_path );
          ctx->addr.sun_path[0]= '\0';
@@ -361,7 +358,7 @@ exit:
          ctx->fdLock= -1;
       }
 
-      if ( ctx->lockName )
+      if ( ctx->lockName[0] != '\0' ) //CID:21927 - Array compared against 0
       {
          (void)unlink( ctx->lockName );
          ctx->lockName[0]= '\0';
@@ -713,7 +710,8 @@ exit:
          {
             ctx->clients.erase( it );
             audsrv_destroy_client( ctx, client );
-            break;
+            pthread_mutex_unlock( &ctx->mutex ); //CID:21818 - write to poiter afte free 
+	    return NULL;
          }
       }
       pthread_mutex_unlock( &ctx->mutex );
@@ -2533,12 +2531,11 @@ static bool audsrv_send_capture_params( AudsrvClient *client )
    int msgLen, paramLen;
    int sendLen;
    
-   TRACE1("audsrv_send_capture_params: client %p version %u numchan %u bits %u rate %u", 
-          client, client->captureParams.version, client->captureParams.numChannels,
-          client->captureParams.bitsPerSample, client->captureParams.sampleRate );
-   
    if ( client )
    {
+      TRACE1("audsrv_send_capture_params: client %p version %u numchan %u bits %u rate %u", //CID:22165 - Dereference before null check
+             client, client->captureParams.version, client->captureParams.numChannels,
+             client->captureParams.bitsPerSample, client->captureParams.sampleRate );
       pthread_mutex_lock( &client->mutex );
 
       p= client->conn->sendbuff;
