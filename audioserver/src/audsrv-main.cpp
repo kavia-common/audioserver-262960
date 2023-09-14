@@ -253,6 +253,7 @@ static void audsrv_destroy_server_context( AudsrvContext* ctx )
       pthread_mutex_destroy( &ctx->mutex );
       
       free( ctx );
+      ctx = 0;
    }
 }
 
@@ -628,6 +629,7 @@ static void audsrv_destroy_client( AudsrvContext *ctx, AudsrvClient *client )
       pthread_mutex_destroy( &client->mutex );
       
       free( client );
+      client = 0;
    }
 }
 
@@ -2054,6 +2056,7 @@ static int audsrv_process_enumsessions( AudsrvClient *client, unsigned msglen, u
       if ( enumInfo )
       {
          free( enumInfo );
+         enumInfo = 0;
       }
 
       pthread_mutex_unlock( &ctx->mutex );
